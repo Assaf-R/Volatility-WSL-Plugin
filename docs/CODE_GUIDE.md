@@ -198,30 +198,58 @@ case (`ipt_ECN.h` / `ipt_ecn.h`). On a case-insensitive mount (`/mnt/c`) git
 silently collapses them, causing a real compile error and, if "fixed" by disabling
 that option, a kernel that is no longer code-identical to the deployed one.
 
-### 2.2 `tools/vmcoreinfo_vs_isf.py`
+### 2.2 `tools/isf_tools.py validate`
 
 A running Linux kernel publishes a VMCOREINFO note in RAM (starts with
 `OSRELEASE=`) listing real runtime symbol addresses and `KERNELOFFSET`. For a
 correct ISF, `runtime address − KERNELOFFSET == ISF address`. The script finds the
 note in a dump, compares every symbol it shares with the ISF, and exits non-zero on
 any mismatch. Values outside the kernel-text range (e.g. `mem_section`, a heap
-pointer) are skipped. This is the ground truth check for any new ISF.
+pointer) are skipped. This is the ground truth check for any new ISF. Exit status:
+0 all match, 1 some differ, 2 no VMCOREINFO note found.
 
-### 2.3 `tools/patch_isf_addresses.py`
+### 2.3 `tools/isf_tools.py patch`
 
 Why a rebuilt ISF can be wrong: for 6.18.33.2 the local rebuild (gcc 11.4 /
 binutils 2.38) laid the kernel out differently from Microsoft's (gcc 13.2 /
 binutils 2.41), so every symbol address was off — `fair_sched_class`, `init_task`
 and the rest — and even `psscan` found nothing. (For 5.15.167.4 the layouts
-happened to be identical.) The script keeps the rebuilt ISF's types and replaces
+happened to be identical.) The subcommand keeps the rebuilt ISF's types and replaces
 each symbol's `address` with the deployed kernel's, matched by name. Symbols whose
 name occurs more than once in the deployed kernel are left alone, so a duplicated
 static can never be pointed at the wrong copy. The deployed kernel's symbols come
 from `vmlinux-to-elf` (recovers the embedded kallsyms) + `nm`.
 
-Banner patching (README step 4) is separate: the banner embeds build host,
-compiler and timestamp, which a rebuild can never reproduce. Patching it only
-affects ISF *selection*; layout and addresses are governed by the steps above.
+### 2.4 `tools/isf_tools.py banner`
+
+The banner embeds build host, compiler and timestamp, which a rebuild can never
+reproduce, and Volatility selects the ISF by its exact bytes. Patching it only affects ISF
+*selection*; layout and addresses are governed by the steps above. The subcommand takes the
+text of `cat /proc/version` (`--banner`; it appends the newline and NUL the kernel's string
+ends with) or finds the banner in a guest image (`--from-dump`). RAM holds several copies of
+the banner and some are damaged (one had `UTC 202626`, another had its date cut off), so
+candidates must match the exact shape of a Linux banner, including a complete build date; if
+more than one distinct candidate survives it refuses to guess. It also refuses text that
+doesn't start with `Linux version `.
+
+### 2.5 `tools/make_isf.sh`
+
+Runs the whole recipe in order: preflight (build tools, `dwarf2json`, WSL memory and disk,
+and a real test that the build directory's filesystem is case-sensitive, because the kernel
+tree has files that differ only by case) -> shallow clone of the tag -> `build_wsl2_vmlinux.sh`
+-> `dwarf2json` -> symbols of the deployed kernel (`vmlinux-to-elf` + `nm`, or a given `nm`
+listing) -> `isf_tools.py patch` -> `isf_tools.py banner`. Each step reuses its output if a
+re-run finds it in the work directory, and says so. It checks the banner against the tag
+before building (a 6.6 banner for a 6.18 tag is rejected in a second, not after 15 minutes),
+refuses a `--workdir` under `/mnt`, and never deletes anything. It cannot validate: that needs
+a capture of the kernel, so it ends by printing the `isf_tools.py validate` command.
+
+The first end-to-end run of it on a kernel with no ISF (6.18.58.1) took 12 minutes and gave
+an ISF identical in symbols, types and addresses to one assembled by hand (only the SHA-256
+of the two separately built `vmlinux` files in the metadata differs); validated against a real
+guest it matched 13 of 13 VMCOREINFO symbols and every plugin tried returned data. An earlier
+attempt to run the same chain failed at its first step (no `python3-venv` in that WSL, which
+needs `sudo`), which is why the docs use `pip install --user`.
 
 ---
 
