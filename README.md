@@ -23,7 +23,7 @@ can pick.
 
 ## Install
 
-You need Volatility 3 (developed and tested on 2.28.1), Python 3, and a Linux
+You need Volatility 3 (developed on 2.28.1, also checked on 2.28.2), Python 3, and a Linux
 ISF (symbol file) matching the WSL kernel in your capture.
 
 1. Copy the plugin into your Volatility 3 checkout:
